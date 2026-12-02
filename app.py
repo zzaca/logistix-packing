@@ -1,6 +1,13 @@
 import streamlit as st
 import pandas as pd
 import joblib
+import os
+
+from sklearn.model_selection import train_test_split
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.pipeline import Pipeline
+from xgboost import XGBClassifier
 
 st.set_page_config(
     page_title="LogistiX - Predictor de Error en Packing",
@@ -8,11 +15,63 @@ st.set_page_config(
     layout="centered"
 )
 
-@st.cache_resource
-def cargar_modelo():
-    return joblib.load("modelo_packing_logistix.joblib")
+COLUMNAS_NUM = [
+    "unidades",
+    "carga_bodega_pct",
+    "stock_disponible",
+    "tiempo_picking_min"
+]
+COLUMNAS_CAT = ["prioridad"]
+FEATURES = COLUMNAS_NUM + COLUMNAS_CAT
 
-modelo = cargar_modelo()
+
+@st.cache_resource
+def obtener_modelo():
+    # Si existe un .joblib compatible en el mismo entorno, se usa; si falla por versión, se entrena aquí mismo
+    ruta_joblib = "modelo_packing_logistix.joblib"
+    if os.path.exists(ruta_joblib):
+        try:
+            return joblib.load(ruta_joblib)
+        except Exception:
+            pass
+
+    df = pd.read_excel("LogistiX.xlsx", sheet_name="LogistiX")
+    X = df[FEATURES]
+    y = df["error_preparacion"]
+
+    X_train, _, y_train, _ = train_test_split(
+        X, y, test_size=0.20, random_state=42, stratify=y
+    )
+
+    preprocesador = ColumnTransformer(
+        transformers=[
+            ("num", "passthrough", COLUMNAS_NUM),
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), COLUMNAS_CAT)
+        ]
+    )
+
+    spw = (y_train == 0).sum() / (y_train == 1).sum()
+
+    modelo_xgb = XGBClassifier(
+        n_estimators=120,
+        max_depth=3,
+        learning_rate=0.05,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        scale_pos_weight=spw,
+        eval_metric="logloss",
+        random_state=42
+    )
+
+    pipeline = Pipeline(steps=[
+        ("preprocesamiento", preprocesador),
+        ("clasificador", modelo_xgb)
+    ])
+    pipeline.fit(X_train, y_train)
+    return pipeline
+
+
+modelo = obtener_modelo()
 
 st.title("📦 LogistiX — Predictor de Error en Packing")
 st.caption("Prototipo 1 (XGBoost) · Evaluación del riesgo de error durante la preparación de pedidos.")
