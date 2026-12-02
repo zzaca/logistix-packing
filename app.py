@@ -23,15 +23,14 @@ COLUMNAS_NUM = [
 ]
 COLUMNAS_CAT = ["prioridad"]
 FEATURES = COLUMNAS_NUM + COLUMNAS_CAT
+RUTA_MODELO_LOCAL = "modelo_packing_local.joblib"
 
 
 @st.cache_resource
 def obtener_modelo():
-    # Si existe un .joblib compatible en el mismo entorno, se usa; si falla por versión, se entrena aquí mismo
-    ruta_joblib = "modelo_packing_logistix.joblib"
-    if os.path.exists(ruta_joblib):
+    if os.path.exists(RUTA_MODELO_LOCAL):
         try:
-            return joblib.load(ruta_joblib)
+            return joblib.load(RUTA_MODELO_LOCAL)
         except Exception:
             pass
 
@@ -68,6 +67,7 @@ def obtener_modelo():
         ("clasificador", modelo_xgb)
     ])
     pipeline.fit(X_train, y_train)
+    joblib.dump(pipeline, RUTA_MODELO_LOCAL)
     return pipeline
 
 
